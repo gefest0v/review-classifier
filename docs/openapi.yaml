@@ -1,0 +1,131 @@
+openapi: 3.0.3
+info:
+  title: Classification Service API
+  version: 1.0.0
+paths:
+  /api/v1/reviews:
+    post:
+      operationId: processReview
+      summary: Принять и классифицировать отзыв
+      description: >-
+        Сохраняет результат и ставит критический отзыв в очередь доставки.
+        Повтор запроса с тем же reviewId возвращает сохранённый результат
+        и текущий статус доставки.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReviewRequest'
+            examples:
+              critical:
+                summary: Критический отзыв
+                value:
+                  reviewId: review-104
+                  rating: 1
+                  publishedAt: '2026-10-21T10:00:00+03:00'
+                  text: Товар сломался на следующий день.
+              emptyText:
+                summary: Отзыв без текста
+                value:
+                  reviewId: review-105
+                  rating: 4
+                  publishedAt: '2026-10-21T10:01:00+03:00'
+                  text: ''
+      responses:
+        '200':
+          description: Результат сохранён. Статус queued означает, что доставка ещё ожидается.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReviewResult'
+              examples:
+                critical:
+                  value:
+                    reviewId: review-104
+                    sentiment: negative
+                    critical: true
+                    deliveryStatus: queued
+                modelUnavailable:
+                  summary: Модель недоступна, критический отзыв поставлен в очередь
+                  value:
+                    reviewId: review-104
+                    sentiment: unavailable
+                    critical: true
+                    deliveryStatus: queued
+                emptyText:
+                  value:
+                    reviewId: review-105
+                    sentiment: no_text
+                    critical: false
+                    deliveryStatus: not_required
+        '400':
+          description: Некорректный JSON или не пройдена проверка полей.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                code: INVALID_REQUEST
+                message: Оценка должна быть от 1 до 5.
+        '500':
+          description: Сбой сервиса, например не удалось сохранить результат в базе.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                code: INTERNAL_ERROR
+                message: Не удалось обработать отзыв.
+components:
+  schemas:
+    ReviewRequest:
+      type: object
+      required: [reviewId, rating, publishedAt, text]
+      properties:
+        reviewId:
+          type: string
+          minLength: 1
+          maxLength: 64
+          pattern: '^[A-Za-z0-9_-]+$'
+          description: Постоянный ID отзыва в магазине.
+        rating:
+          type: integer
+          minimum: 1
+          maximum: 5
+        publishedAt:
+          type: string
+          format: date-time
+          description: Время публикации с часовым поясом.
+        text:
+          type: string
+          minLength: 0
+          maxLength: 5000
+          description: Ключ обязателен. Пустая строка и строка из пробелов дают no_text.
+    ReviewResult:
+      type: object
+      required: [reviewId, sentiment, critical, deliveryStatus]
+      properties:
+        reviewId:
+          type: string
+        sentiment:
+          type: string
+          enum: [positive, negative, no_text, unavailable]
+          description: Значение unavailable означает сбой модели.
+        critical:
+          type: boolean
+          description: Значение true для оценок 1 и 2.
+        deliveryStatus:
+          type: string
+          enum: [not_required, queued, delivered]
+          description: Просроченный отзыв остаётся в статусе queued до подтверждения доставки.
+    ErrorResponse:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          enum: [INVALID_REQUEST, INTERNAL_ERROR]
+        message:
+          type: string
+          description: Краткое сообщение без текста отзыва и внутренних деталей.
